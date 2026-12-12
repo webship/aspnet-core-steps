@@ -557,6 +557,10 @@ failures of the first runs went back to the browser before the step changed: the
 away under a button, the second button of the Blazor login form, the recovery codes a set-up shows only once, the
 forms of the Blazor Web App checked in the browser and protected without a token.
 
+## Sponsor
+
+Webship-js, its step packs, Webship Workspace and its plugins are free and open source. If they help your team, please [sponsor Webship](https://webship.co/sponsor). Sponsorship keeps them working with every new release of the platforms they test.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
