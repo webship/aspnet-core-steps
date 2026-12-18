@@ -4,6 +4,10 @@
 
 [![Test](https://github.com/webship/aspnet-core-steps/actions/workflows/test.yml/badge.svg)](https://github.com/webship/aspnet-core-steps/actions/workflows/test.yml)
 
+<!-- links:start -->
+**Links:** [npm](https://www.npmjs.com/package/@webship-js/aspnet-core-steps) · [GitHub](https://github.com/webship/aspnet-core-steps) · [Issues](https://github.com/webship/aspnet-core-steps/issues) · [Releases](https://github.com/webship/aspnet-core-steps/releases) · [Docs](https://webship.co/docs/webship-js/2.0.x/aspnet-core-step-definitions) · [Webship-js](https://webship.co/docs/webship-js/2.0.x)
+<!-- links:end -->
+
 Cucumber step definitions for the account pages every ASP.NET Core app with individual accounts has, with
 [webship-js](https://webship.co/docs/webship-js/2.0.x), a BDD browser automation harness built on Playwright and
 Cucumber-js.
@@ -265,8 +269,12 @@ English (the steps read the words of the account pages: "Invalid login attempt."
 ## Install
 
 ```bash
-npm install --save-dev @webship-js/aspnet-core-steps
+npm install --save-dev webship-js @webship-js/aspnet-core-steps
 ```
+
+Then add its steps to `cucumber.js`, after those of webship-js, as in [From nothing to a green run](#from-nothing-to-a-green-run).
+
+In the [Webship Workspace](https://webship.co/docs/webship-workspace/1.0.x) (container-based, DDEV by default), the [`@webship.co/workspace-aspnet-core`](https://webship.co/docs/webship-workspace/1.0.x/plugins/aspnet-core) plugin builds a site and wires this pack into its tests: see [its Install section](https://github.com/webship/workspace-aspnet-core#install).
 
 ## The test apps
 
@@ -325,6 +333,20 @@ development, for the developer exception page.
 - **Failures say what was found.** `Expected /Movies to open for this session, but it was refused: the browser shows
   the login page`, `The login page does not say "Bad credentials". It says: "Invalid login attempt."`, with a hint on
   where to look.
+
+## Users and roles
+
+The accounts this suite signs in as, each with a real role of ASP.NET Core (the build makes them with its own tools).
+
+| User | Role in ASP.NET Core | What they can do |
+| --- | --- | --- |
+| `administrator` | role Administrator | Admin pages |
+| `user` | (no role) | App pages |
+| `twofactoruser` | (no role), 2FA | 2FA sign-in |
+| `lockeduser` | locked out | Refused |
+| `unconfirmeduser` | unconfirmed | Refused |
+
+Roles as ASP.NET Core documents them: https://learn.microsoft.com/aspnet/core/security/authentication/identity
 
 ## Accounts
 
