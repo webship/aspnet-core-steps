@@ -1,0 +1,55 @@
+@page "/contact"
+@using System.ComponentModel.DataAnnotations
+
+@* Added by the build of the test site: a form rendered on the server only, sent by the page's enhanced form handling
+   (a fetch that patches the page, no full page load), with the app's checks and a thank-you line. *@
+
+<PageTitle>Contact</PageTitle>
+
+<h1>Contact</h1>
+
+@if (sent is not null)
+{
+    <p role="status" class="alert alert-success">@sent</p>
+}
+
+<EditForm Model="Message" OnValidSubmit="Send" FormName="contact" Enhance>
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+    <div class="mb-3">
+        <label for="contact-name" class="form-label">Name</label>
+        <InputText id="contact-name" class="form-control" @bind-Value="Message.Name" />
+        <ValidationMessage For="() => Message.Name" />
+    </div>
+    <div class="mb-3">
+        <label for="contact-text" class="form-label">Message</label>
+        <InputTextArea id="contact-text" class="form-control" @bind-Value="Message.Text" />
+        <ValidationMessage For="() => Message.Text" />
+    </div>
+    <button type="submit" class="btn btn-primary">Send</button>
+</EditForm>
+
+<p class="mt-3"><a href="contact" data-enhance-nav="false">Open this page again with a full page load</a></p>
+
+@code {
+    [SupplyParameterFromForm]
+    private ContactModel? Message { get; set; }
+    private string? sent;
+
+    protected override void OnInitialized() => Message ??= new();
+
+    private void Send()
+    {
+        sent = $"Thank you, {Message.Name}. Your message was sent.";
+        Message = new();
+    }
+
+    public class ContactModel
+    {
+        [Required, StringLength(40, MinimumLength = 3)]
+        public string? Name { get; set; }
+
+        [Required, StringLength(500, MinimumLength = 10)]
+        public string? Text { get; set; }
+    }
+}

@@ -14,7 +14,11 @@ Both templates get:
   - one fixture page, /Throw, which throws, for the app's error page.
 The Razor Pages app also gets the status code page of the app (`UseStatusCodePagesWithReExecute`), and the movies
 pages of the official Razor Pages tutorial behind the login (the CRUD pages in the markup the official scaffolder
-writes, with the tutorial's search and sample movies). The Blazor app keeps its own status code page (/not-found).
+writes, with the tutorial's search and sample movies). The Blazor app keeps its own status code page (/not-found),
+and gets two pages for the steps of its interactive parts: /order, a form that runs in the browser's live session (in
+the render mode of the template's Counter page, and in the project that holds that page: the app itself, or its
+.Client project when the app was made with --interactivity WebAssembly or Auto), and /contact, a form rendered on the
+server only and sent by the page's enhanced form handling.
 
 Every change is anchored on a line of the template; a template whose line moved stops the script with the line it
 looked for. Running it twice changes nothing the second time.
@@ -153,7 +157,27 @@ def prepare_webapp(app, namespace):
     print('  Pages/Shared/_Layout.cshtml: the Movies and Administration items of the navigation bar')
 
 
+def place_interactive(app, namespace):
+    """The interactive page beside the template's Counter page, in its render mode."""
+    parent = os.path.dirname(app)
+    candidates = [os.path.join(app, 'Components', 'Pages', 'Counter.razor'),
+                  os.path.join(parent, namespace + '.Client', 'Pages', 'Counter.razor')]
+    counter = next((c for c in candidates if os.path.isfile(c)), None)
+    if not counter:
+        fail('the Counter page of the template is in neither ' + ' nor '.join(candidates) + '; the template changed.')
+    match = re.search(r'^@rendermode\s+(\S+)\s*$', read(counter), re.M)
+    if not match:
+        fail(f'{counter}: the @rendermode line is not there; the template changed.')
+    pages = os.path.dirname(os.path.dirname(counter))
+    for rel, text in files_of('blazor-interactive'):
+        dest = os.path.join(pages, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        write(dest, text.replace('__APP__', namespace).replace('__RENDERMODE__', match.group(1)))
+        print(f'  {os.path.relpath(dest, parent)} (render mode {match.group(1)})')
+
+
 def prepare_blazor(app, namespace):
+    place_interactive(app, namespace)
     program = os.path.join(app, 'Program.cs')
     text = read(program)
     text = USINGS + f'using {namespace}.Services;\n' + text

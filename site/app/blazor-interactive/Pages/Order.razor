@@ -1,0 +1,70 @@
+@page "/order"
+@rendermode __RENDERMODE__
+@using System.ComponentModel.DataAnnotations
+
+@* Added by the build of the test site: an interactive form (its checks run in the browser's live session as the
+   cursor leaves a field), a status line after a valid order, and a button whose handler throws, for the notice of an
+   unhandled error. The render mode is the one the template's Counter page has. *@
+
+<PageTitle>Order</PageTitle>
+
+<h1>Order</h1>
+
+<EditForm Model="order" OnValidSubmit="Place" FormName="order">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+    <div class="mb-3">
+        <label for="order-name" class="form-label">Name</label>
+        <InputText id="order-name" class="form-control" @bind-Value="order.Name" />
+        <ValidationMessage For="() => order.Name" />
+    </div>
+    <div class="mb-3">
+        <label for="order-quantity" class="form-label">Quantity</label>
+        <InputNumber id="order-quantity" class="form-control" @bind-Value="order.Quantity" />
+        <ValidationMessage For="() => order.Quantity" />
+    </div>
+    <div class="mb-3">
+        <label for="order-size" class="form-label">Size</label>
+        <InputSelect id="order-size" class="form-select" @bind-Value="order.Size">
+            <option value="">Choose a size</option>
+            <option value="Small">Small</option>
+            <option value="Large">Large</option>
+        </InputSelect>
+        <ValidationMessage For="() => order.Size" />
+    </div>
+    <button type="submit" class="btn btn-primary">Place order</button>
+</EditForm>
+
+@if (placed is not null)
+{
+    <p role="status" class="alert alert-success mt-3">@placed</p>
+}
+
+<p class="mt-3">
+    <button type="button" class="btn btn-outline-danger" @onclick="Break">Break the page</button>
+</p>
+
+@code {
+    private OrderModel order = new();
+    private string? placed;
+
+    private void Place()
+    {
+        placed = $"Order placed: {order.Quantity} x {order.Size} for {order.Name}.";
+        order = new();
+    }
+
+    private void Break() => throw new InvalidOperationException("Webship test failure in an interactive handler.");
+
+    public class OrderModel
+    {
+        [Required, StringLength(40, MinimumLength = 3)]
+        public string? Name { get; set; }
+
+        [Range(1, 10)]
+        public int Quantity { get; set; }
+
+        [Required(ErrorMessage = "Choose a size.")]
+        public string? Size { get; set; }
+    }
+}

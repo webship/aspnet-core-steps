@@ -10,8 +10,9 @@
 //      with it (this pack, webship-js's built-in steps and any other pack
 //      cucumber.js requires), so a phrasing that drifts or turns ambiguous
 //      fails the build,
-//   3. every step in tests/features, tests/blazor, tests/development and tests/must-fail matches exactly one
-//      definition.
+//   3. every step in tests/features, tests/blazor, tests/blazor-must-fail, tests/development and tests/must-fail
+//      matches exactly one definition,
+//   4. no step phrase, example or feature step names the platform (a step says what a person sees).
 //
 // Usage: node tests/check-examples.js   (npm run test:examples)
 
@@ -93,6 +94,10 @@ const packDefs = loadDir(PACK_DIR, '');
 const sharedDefs = SHARED_DIRS.reduce((all, dir) => all.concat(loadDir(dir, path.basename(path.dirname(path.dirname(dir))) + '/')), []);
 const allDefs = packDefs.concat(sharedDefs).filter((d) => d.regex);
 const problems = [];
+// No step phrase, example or feature step names the platform: a step says what a person sees.
+// The values in quotes (a path, a page's own words) are the app's, not the phrase's.
+const PLATFORM_WORDS = /blazor|asp\.?net|\.net\b|dotnet|razor|signalr|webassembly|\bidentity\b/i;
+const PLATFORM = { test: (text) => PLATFORM_WORDS.test(String(text).replace(/"[^"]*"/g, '""')) };
 
 for (const d of packDefs) {
   const where = `${d.file}:${d.line}`;
@@ -102,7 +107,9 @@ for (const d of packDefs) {
   } else if (d.examples.length < MIN_EXAMPLES) {
     problems.push(`${where}  only ${d.examples.length} "Example #n:" line(s); ${MIN_EXAMPLES} are required`);
   }
+  if (PLATFORM.test(d.text)) problems.push(`${where}  the step phrase names the platform: ${d.text}`);
   for (const example of d.examples) {
+    if (PLATFORM.test(example)) problems.push(`${where}  the example names the platform: "${example}"`);
     const body = stripKeyword(example);
     const hits = allDefs.filter((o) => o.regex.test(body));
     if (!d.regex || !d.regex.test(body)) {
@@ -118,7 +125,7 @@ for (const d of packDefs) {
 let featureSteps = 0;
 // The features of the Blazor Web App (tests/blazor), of a development run (tests/development) and the must-fail
 // scenarios (tests/check-must-fail.js runs them) are written with the same steps.
-const FEATURE_DIRS = [FEATURES_DIR, ...['blazor', 'development', 'must-fail'].map((d) => path.join(ROOT, 'tests', d))];
+const FEATURE_DIRS = [FEATURES_DIR, ...['blazor', 'blazor-must-fail', 'development', 'must-fail'].map((d) => path.join(ROOT, 'tests', d))];
 for (const dir of FEATURE_DIRS.filter((d) => fs.existsSync(d))) {
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.feature'))) {
     const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n');
@@ -131,6 +138,7 @@ for (const dir of FEATURE_DIRS.filter((d) => fs.existsSync(d))) {
       const m = l.match(/^\s*(Given|When|Then|And|But|\*)\s+(.*)$/);
       if (!m) return;
       featureSteps++;
+      if (PLATFORM.test(m[2])) problems.push(`${f}:${i + 1}  the feature step names the platform: ${l.trim()}`);
       const body = m[2].trim();
       const hits = allDefs.filter((d) => d.regex.test(body));
       if (hits.length === 0) problems.push(`${f}:${i + 1}  undefined step: ${l.trim()}`);
