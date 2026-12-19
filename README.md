@@ -40,14 +40,21 @@ covers them:
   400), no debug information on a live app, and the developer exception page of a development run;
 - **server-rendered forms**: the validation message next to each refused field (the page's own checks before the form
   is sent, the app's after it), the errors of the whole form, a form sent without the page's checks, and the details a
-  page lists.
+  page lists;
+- **the interactive parts of a Blazor Web App and its page handling**: a wait until the interactive parts of a page
+  have started (so a click is not lost), a button that answers clicks of its own or not, a page rendered on the server
+  only, a link or a form that changes the page without a full page load (and one that loads it in full), a page that
+  streams its content and its placeholder, the reconnect dialog while the live connection to the server is lost and
+  the page connected again, the notice of an unhandled error (shown, dismissed, Reload), and the valid and invalid
+  marks of an interactive form's fields.
 
 No step phrase names the platform: a scenario reads `When I enter the authenticator code of "twofactoruser"` and
 `Then the page should not show debug information`.
 
-CI builds four real apps with [DDEV](https://ddev.com) on the runner (the two templates, on the current .NET release
-and on the long-term-support one) and runs their suites twice on every push and pull request, then the assertions
-that must fail and a development run; see [The test apps](#the-test-apps) and
+CI builds five real apps with [DDEV](https://ddev.com) on the runner (the two templates, on the current .NET release
+and on the long-term-support one, and the Blazor Web App whose interactive pages run in the browser) and runs their
+suites twice on every push and pull request, on Node.js 24 and 26, then the assertions that must fail and a
+development run; see [The test apps](#the-test-apps) and
 [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
 ## From nothing to a green run
@@ -245,8 +252,14 @@ in CI on every change:
   form and in a save, a form from another site, all refused with nothing changed; the error page of an exception with
   its request ID, the status code pages, no debug information; the record pages of the tutorial (the list and its
   search, the page's checks and the app's, create, details, edit, delete);
-- `tests/blazor/` on the Blazor Web App (19 scenarios): the same session, two-factor, mail, account, access and
+- `tests/blazor/` on the Blazor Web App (26 scenarios): the same session, two-factor, mail, account, access and
   error steps on the account pages a Blazor Web App carries as components, with a form from another site refused;
+  and its interactive parts (`interactive.feature`): a click counted once the part has started, a page rendered on the
+  server only that streams its content, links that change the page without a full page load, a form rendered on the
+  server checked and sent that way, an interactive form checked field by field and sent, the notice of an unhandled
+  error, and the reconnect dialog with the state kept after it. The interactive features run again on the app made
+  with `--interactivity WebAssembly` (all but the live connection, which a part running in the browser has not);
+- `tests/blazor-must-fail/` (14 scenarios): the assertions of the interactive steps that must fail;
 - `tests/development/` on the Razor Pages app run in the Development environment (1 scenario): the developer
   exception page, which the step of a live app catches;
 - `tests/must-fail/` (40 scenarios, and 1 in `tests/development/`): an assertion that is not true for each step, which
@@ -296,7 +309,11 @@ The suite runs against two apps, each made with `dotnet new` in a DDEV project b
 - **The Blazor Web App** (`TEMPLATE=blazor`): `dotnet new blazor --auth Individual`, the other official template with
   individual accounts, whose account pages are components of the app (under `/Account`), checked in the browser on the
   current release, and protected against forgery without a token on the current release. The build adds the
-  same things but the movies and the status code page (the template has one).
+  same things but the movies and the status code page (the template has one), and two pages for the steps of its
+  interactive parts: `/order`, an interactive form (the render mode of the template's Counter page, in the project
+  that holds that page) with a button whose handler throws, and `/contact`, a form rendered on the server only and
+  sent by the page's enhanced form handling. `INTERACTIVITY=WebAssembly` (or `Auto`) makes the app with
+  `--interactivity WebAssembly`: its interactive pages run in the browser, from its `.Client` project.
 
 `DOTNET_VERSION=10.0` makes either on the long-term-support release. `APP_ENVIRONMENT=Development` runs the app in
 development, for the developer exception page.
@@ -315,6 +332,16 @@ development, for the developer exception page.
   (the navigation, then the page loaded with no request of its own still running), and an assertion waits on the page
   until it holds or its time is up. A step that sends a form focuses its button before it clicks it: the field the
   cursor leaves is checked by the page, its error line appears or goes, and the button moves.
+- **The interactive parts of a Blazor Web App** start after the page is drawn: their live session with the server (or
+  their code in the browser) comes up, and only then does a click do anything. The steps wait for the framework's own
+  signs: the markers of the parts still to start (`<!--Blazor:{...}-->`) are gone and elements carry the framework's
+  event handlers (the `_blazorEvents_<n>` property its event delegation sets on an element). A link or a form of the
+  app changes the page with a fetch that asks for an enhanced page (`accept: text/html; blazor-enhanced-nav=on`); the
+  steps count those fetches and the page's full loads to tell the two apart, and wait for the fetch to end (a streamed
+  page ends with its last part) and, from release 11, for the framework's `enhancednavigationend` event. A page that
+  streams its content is read with the browser's own session: its first part, then `<blazor-ssr>` blocks. The live
+  connection is cut with the framework's own `Blazor._internal.forceCloseConnection()`, as the framework's tests do;
+  the reconnect dialog is `#components-reconnect-modal`, the notice of an unhandled error `#blazor-error-ui`.
 - **Who is signed in** is asked of the app itself: a step opens a page only a signed-in account may open
   (`protectedPath`) and reads whether the app answers it or sends the browser to the login page, and who its
   navigation names in its link to the Manage pages.
@@ -491,6 +518,25 @@ it runs the app in development (`Production` again for a live app).
 - `When I press "Create" with the checks of the page turned off`
 - `Then the details should show "Genre" as "Comedy"`
 
+### `aspnet-core-interactive.steps.js` (16)
+
+- `Then the page should have finished loading`
+- `When I wait for the page to be interactive`
+- `Then the page should be interactive`
+- `Then the page should have no interactive parts`
+- `Then the "Click me" button should be interactive`
+- `Then the page should have changed without a full page load`
+- `Then the page should have been loaded in full`
+- `Then the page "/weather" should stream its content`
+- `Then the page "/weather" should show "Loading..." while its content streams`
+- `When the live connection to the server drops`
+- `Then I should see the reconnect dialog`
+- `Then the page should be connected again`
+- `Then I should see the unhandled error notice`
+- `When I dismiss the unhandled error notice`
+- `When I reload the page from the unhandled error notice`
+- `Then the "Name" field should be marked as invalid`
+
 Text, links, buttons, fields, rows, cookies, downloads and the accessibility checks are webship-js's own steps
 (`I should see "…"`, `I press "…"`, `I fill in "…" with "…"`, `I click "Edit" in the "Ghostbusters" row`,
 `the downloaded file name should be "…"`); this pack adds what the framework decides.
@@ -568,7 +614,14 @@ FEATURES=tests/development npx cucumber-js
 MUST_FAIL_DIR=tests/development npm run test:must-fail
 TEMPLATE=blazor SITE_DIR="$PWD/../aspnet-core-site" .github/scripts/build-ddev-site.sh
 FEATURES=tests/blazor ACCOUNT_PATH=/Account PROTECTED_PATH=/auth npx cucumber-js
+MUST_FAIL_DIR=tests/blazor-must-fail ACCOUNT_PATH=/Account PROTECTED_PATH=/auth npm run test:must-fail
+TEMPLATE=blazor INTERACTIVITY=WebAssembly SITE_DIR="$PWD/../aspnet-core-site" .github/scripts/build-ddev-site.sh
+FEATURES=tests/blazor/interactive.feature CUCUMBER_TAGS='not @wip and not @must-fail and not @live-connection' npx cucumber-js
 ```
+
+On a machine shared with other builds, `MEMORY_LIMIT=1g` caps the web container (1536m by default, 2g for an app
+whose pages run in the browser, whose trimming needs more) and
+`START_LOCK=<lock file>` holds a lock while the project starts.
 
 ## How the steps were written
 
@@ -577,7 +630,9 @@ touches was opened as the account the step works as, its roles, labels and messa
 while it loads or saves found (the page load of a form, the redirect to the login page, the status of the page). The
 failures of the first runs went back to the browser before the step changed: the click lost when an error line goes
 away under a button, the second button of the Blazor login form, the recovery codes a set-up shows only once, the
-forms of the Blazor Web App checked in the browser and protected without a token.
+forms of the Blazor Web App checked in the browser and protected without a token. The steps of the interactive parts
+follow the signals the framework's own browser tests (MIT) wait on: the reconnect dialog after the connection is cut
+with the framework's own call, the notice of an unhandled error, the `<blazor-ssr>` blocks of a streamed page.
 
 ## Sponsor
 

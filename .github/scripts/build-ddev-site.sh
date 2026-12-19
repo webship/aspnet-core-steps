@@ -23,11 +23,19 @@
 #   TEMPLATE          webapp or blazor (see above)                                  (default webapp)
 #   DOTNET_VERSION    the .NET release of the SDK image and of the app: 11.0, the current one, or 10.0, the
 #                     long-term-support one                                         (default 11.0)
+#   INTERACTIVITY     the render mode of the interactive pages of the Blazor Web App: Server (a live session with the
+#                     server), WebAssembly (the app's code runs in the browser, from its .Client project) or Auto
+#                                                                                   (default Server)
 #   ACCOUNT_PASSWORD  the password of the accounts below                           (default dD.123123ddd)
 #   ACCOUNTS_ONLY     1: build nothing, put the accounts of the app in SITE_DIR back as below (the app keeps running)
 #   APP_ENVIRONMENT   the environment the app runs in: Production, a live app (its error page, no debug information),
 #                     or Development (the developer exception page)                  (default Production)
 #   ENVIRONMENT_ONLY  1: build nothing, run the app of SITE_DIR in APP_ENVIRONMENT (the project restarts)
+#   MEMORY_LIMIT      the memory cap of the web container, so a build on a shared machine never takes more than its
+#                     share; the trimming of an app whose pages run in the browser needs more (default 1536m, or
+#                                                                                   2g with INTERACTIVITY other than Server)
+#   START_LOCK        a lock file held (flock) while the project starts, on a machine where other builds start
+#                     projects too                                                  (default none)
 #
 # The accounts are configuration: this script makes them, through the app's own user manager, and cucumber.js names
 # them; the features never create or delete one. Each signs in with its email address.
@@ -45,6 +53,8 @@ TEMPLATE="${TEMPLATE:-webapp}"
 DOTNET_VERSION="${DOTNET_VERSION:-11.0}"
 ACCOUNT_PASSWORD="${ACCOUNT_PASSWORD:-dD.123123ddd}"
 APP_ENVIRONMENT="${APP_ENVIRONMENT:-Production}"
+INTERACTIVITY="${INTERACTIVITY:-Server}"
+if [ "$INTERACTIVITY" = "Server" ]; then MEMORY_LIMIT="${MEMORY_LIMIT:-1536m}"; else MEMORY_LIMIT="${MEMORY_LIMIT:-2g}"; fi
 SITE_DIR="${SITE_DIR:-$(mktemp -d)}"
 PACK_SITE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../site" && pwd)"
 APP_NAME="TestApp"
@@ -57,6 +67,7 @@ TWO_FACTOR_KEY="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
 case "$TEMPLATE" in webapp|blazor) ;; *) echo "TEMPLATE is webapp or blazor, not ${TEMPLATE}." >&2; exit 1 ;; esac
 case "$DOTNET_VERSION" in [0-9]*.[0-9]*) ;; *) echo "DOTNET_VERSION is a release line such as 11.0, not ${DOTNET_VERSION}." >&2; exit 1 ;; esac
+case "$INTERACTIVITY" in Server|WebAssembly|Auto) ;; *) echo "INTERACTIVITY is Server, WebAssembly or Auto, not ${INTERACTIVITY}." >&2; exit 1 ;; esac
 case "$APP_ENVIRONMENT" in Production|Development) ;; *) echo "APP_ENVIRONMENT is Production or Development, not ${APP_ENVIRONMENT}." >&2; exit 1 ;; esac
 
 # The accounts of the app (config/accounts.json), which the app's seeding step reads.
@@ -81,6 +92,15 @@ seed_accounts() {
   printf '%s' "$ACCOUNT_PASSWORD" | ddev exec -d "${ROOT}/publish" "Logging__LogLevel__Default=Warning dotnet ${APP_NAME}.dll --seed-accounts ${ROOT}/config/accounts.json"
 }
 
+# Start (or restart) the project, under START_LOCK when one is given.
+start_project() {
+  if [ -n "${START_LOCK:-}" ]; then
+    flock -x "$START_LOCK" ddev "$@" < /dev/null
+  else
+    ddev "$@" < /dev/null
+  fi
+}
+
 # Wait until the app answers its home page (from inside the web container).
 wait_for_app() {
   local attempt code
@@ -101,7 +121,7 @@ cd "$SITE_DIR"
 
 if [ "${ENVIRONMENT_ONLY:-}" = "1" ]; then
   sed -i "s/^  - ASPNETCORE_ENVIRONMENT=.*/  - ASPNETCORE_ENVIRONMENT=${APP_ENVIRONMENT}/" .ddev/config.aspnet-core.yaml
-  ddev restart < /dev/null
+  start_project restart
   wait_for_app
   echo "The app of ${APP_URL} runs in ${APP_ENVIRONMENT}."
   exit 0
@@ -166,13 +186,28 @@ ENV DOTNET_ROOT=/usr/share/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 RUN ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet && dotnet --list-sdks
 DOCKEREOF
 
-ddev start -y < /dev/null
+# A memory cap, so a build on a shared machine never takes more than its share.
+cat > .ddev/docker-compose.memory.yaml <<YAMLEOF
+services:
+  web:
+    mem_limit: ${MEMORY_LIMIT}
+YAMLEOF
+
+start_project start -y
 SDK="$(ddev exec "dotnet --version" < /dev/null | tr -d '\r')"
 echo "The .NET SDK ${SDK} is in the web container."
 
-echo "Making the app with dotnet new ${TEMPLATE} --auth Individual (the first run downloads its packages into .nuget/)."
-ddev exec -d "${ROOT}" "dotnet new ${TEMPLATE} --auth Individual -o app -n ${APP_NAME} --force" < /dev/null
-python3 "${PACK_SITE}/prepare-app.py" app --template "$TEMPLATE"
+# The folder of the app's own project: app/, or app/<name>/ beside app/<name>.Client/ for a Blazor Web App whose
+# interactive pages run in the browser.
+NEW_OPTIONS=""
+APP_DIR="app"
+if [ "$TEMPLATE" = "blazor" ] && [ "$INTERACTIVITY" != "Server" ]; then
+  NEW_OPTIONS="--interactivity ${INTERACTIVITY}"
+  APP_DIR="app/${APP_NAME}"
+fi
+echo "Making the app with dotnet new ${TEMPLATE} --auth Individual ${NEW_OPTIONS} (the first run downloads its packages into .nuget/)."
+ddev exec -d "${ROOT}" "dotnet new ${TEMPLATE} --auth Individual ${NEW_OPTIONS} -o app -n ${APP_NAME} --force" < /dev/null
+python3 "${PACK_SITE}/prepare-app.py" "$APP_DIR" --template "$TEMPLATE"
 
 if [ "$TEMPLATE" = "webapp" ]; then
   # The migration of the movies, with the EF Core tools of the app's own release (dotnet-ef, in the project).
@@ -182,7 +217,7 @@ if [ "$TEMPLATE" = "webapp" ]; then
 fi
 
 echo "Publishing the app (Release)."
-ddev exec -d "${ROOT}/app" "dotnet publish -c Release -o ${ROOT}/publish -nologo" < /dev/null
+ddev exec -d "${ROOT}/${APP_DIR}" "dotnet publish -c Release -o ${ROOT}/publish -nologo" < /dev/null
 write_accounts
 seed_accounts
 touch .app-ready
@@ -193,5 +228,5 @@ if [ -n "${GITHUB_ENV:-}" ]; then
   echo "LAUNCH_URL=$APP_URL" >> "$GITHUB_ENV"
 fi
 RUNTIME="$(ddev exec "dotnet --list-runtimes" < /dev/null | tr -d '\r' | sed -n 's/^Microsoft.AspNetCore.App \([^ ]*\).*/\1/p' | tail -n 1)"
-[ "$TEMPLATE" = "webapp" ] && WHAT="the Razor Pages app" || WHAT="the Blazor Web App"
+[ "$TEMPLATE" = "webapp" ] && WHAT="the Razor Pages app" || WHAT="the Blazor Web App (interactivity ${INTERACTIVITY})"
 echo "Built ${WHAT} on ASP.NET Core ${RUNTIME} (SDK ${SDK}) at ${APP_URL}, its mail at ${APP_URL}:8026."

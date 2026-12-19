@@ -28,9 +28,13 @@ jobs:
     #     additions of the build (tests/features), then the assertions that must fail (tests/must-fail), then the
     #     same app in the Development environment (tests/development);
     #   - webapp-lts: the same app on the long-term-support release (10.0);
-    #   - blazor, blazor-lts: the Blazor Web App, whose account pages are components of its own (tests/blazor), on
-    #     both releases.
-    name: aspnet-core-steps test suite (${{ matrix.lane }})
+    #   - blazor, blazor-lts: the Blazor Web App, whose account pages are components of its own, and its interactive
+    #     parts and page handling (tests/blazor), on both releases, then the assertions of the interactive steps that
+    #     must fail (tests/blazor-must-fail);
+    #   - blazor-wasm: the Blazor Web App made with --interactivity WebAssembly (its interactive pages run in the
+    #     browser, from its .Client project), with the features of the interactive parts but the live connection.
+    # Node.js 24 (the lowest the pack's engines field accepts) and 26 (the latest LTS) share the lanes.
+    name: aspnet-core-steps test suite (${{ matrix.lane }}, Node.js ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -38,6 +42,7 @@ jobs:
       matrix:
         include:
           - lane: webapp
+            node: '24'
             template: webapp
             dotnet: '11.0'
             features: tests/features
@@ -46,6 +51,7 @@ jobs:
             must_fail: true
             development: true
           - lane: webapp-lts
+            node: '26'
             template: webapp
             dotnet: '10.0'
             features: tests/features
@@ -54,26 +60,44 @@ jobs:
             must_fail: false
             development: false
           - lane: blazor
+            node: '26'
             template: blazor
             dotnet: '11.0'
             features: tests/blazor
             account_path: /Account
             protected_path: /auth
             must_fail: false
+            blazor_must_fail: true
             development: false
           - lane: blazor-lts
+            node: '24'
             template: blazor
             dotnet: '10.0'
             features: tests/blazor
             account_path: /Account
             protected_path: /auth
             must_fail: false
+            blazor_must_fail: true
+            development: false
+          - lane: blazor-wasm
+            node: '24'
+            template: blazor
+            interactivity: WebAssembly
+            dotnet: '11.0'
+            features: tests/blazor/interactive.feature
+            tags: 'not @wip and not @must-fail and not @live-connection'
+            account_path: /Account
+            protected_path: /auth
+            must_fail: false
+            blazor_must_fail: false
             development: false
     env:
       HEADLESS: 'true'
       FORCE_COLOR: '1'
       SITE_DIR: ${{ github.workspace }}/../aspnet-core-site
       TEMPLATE: ${{ matrix.template }}
+      INTERACTIVITY: ${{ matrix.interactivity || 'Server' }}
+      CUCUMBER_TAGS: ${{ matrix.tags || '' }}
       DOTNET_VERSION: ${{ matrix.dotnet }}
       FEATURES: ${{ matrix.features }}
       ACCOUNT_PATH: ${{ matrix.account_path }}
@@ -85,7 +109,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
@@ -113,7 +137,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/../aspnet-core-site/.nuget
-          key: nuget-${{ matrix.lane }}-${{ hashFiles('.github/scripts/build-ddev-site.sh', 'site/prepare-app.py') }}
+          key: nuget-${{ matrix.lane }}-${{ hashFiles('.github/scripts/build-ddev-site.sh', 'site/prepare-app.py', 'site/app/**') }}
           restore-keys: |
             nuget-${{ matrix.lane }}-
 
@@ -136,6 +160,13 @@ jobs:
         if: matrix.must_fail
         env:
           FEATURES: ''
+        run: npm run test:must-fail
+
+      - name: Run the assertions of the interactive steps that must fail
+        if: matrix.blazor_must_fail
+        env:
+          FEATURES: ''
+          MUST_FAIL_DIR: tests/blazor-must-fail
         run: npm run test:must-fail
 
       - name: Run the app in the Development environment, and its features
